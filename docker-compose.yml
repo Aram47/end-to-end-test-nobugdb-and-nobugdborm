@@ -1,0 +1,11 @@
+services:
+  nobugdb:
+    image: aram4774/nobugdb:latest
+    platform: linux/amd64
+    ports:
+      - "9000:9000"
+    volumes:
+      - nobugdb_data:/data
+
+volumes:
+  nobugdb_data:
