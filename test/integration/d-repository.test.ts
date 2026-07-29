@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { defineEntity } from 'nobugdb-orm';
+import { QueryBuilder, defineEntity } from 'nobugdb-orm';
 import type { DataSource } from 'nobugdb-orm';
 import { must, probe } from '../helpers/bugs.js';
 import { createTestDataSource, dropTable } from '../helpers/ds.js';
@@ -76,13 +76,13 @@ describe(SUITE, () => {
         const found = await repo.findById(id);
         expect(found?.email).toBe(created.email);
 
-        await repo.update({ id, name: 'Updated' });
+        await repo.update({ id }, { name: 'Updated' });
         const updated = await repo.findById(id);
         expect(updated?.name).toBe('Updated');
 
         expect(await repo.count()).toBeGreaterThanOrEqual(1);
         await repo.save({ id, email: created.email, name: 'Saved' });
-        await repo.delete(id);
+        await repo.delete({ id });
         expect(await repo.findById(id)).toBeNull();
       },
     );
@@ -142,6 +142,28 @@ describe(SUITE, () => {
         `SELECT name FROM ${table} WHERE id = '${id}'`,
       );
       expect(select.rows[0]?.[0]).toBe('Raw');
+    });
+  });
+
+  it('toSql insert then count/find baseline', async () => {
+    await must(SUITE, 'toSql count find baseline', async () => {
+      const { ds: db } = await setup();
+      const id = randomUUID();
+      const email = `tosql-${id.slice(0, 8)}@ex.com`;
+      await db.pool.query(
+        new QueryBuilder(db.pool)
+          .insertInto(table)
+          .values({ id, email, name: 'CountMe' })
+          .toSql().sql,
+      );
+      const { sql: countSql } = new QueryBuilder(db.pool)
+        .select('id')
+        .from(table)
+        .where({ email })
+        .toSql();
+      const found = await db.pool.query(countSql);
+      expect(found.rows.length).toBe(1);
+      expect(found.rows[0]?.[0]).toBe(id);
     });
   });
 });

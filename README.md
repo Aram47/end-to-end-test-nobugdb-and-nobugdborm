@@ -1,6 +1,6 @@
 # NoBugDB Express + integration stand
 
-Express + TypeScript app and live integration suite for [`nobugdb-orm`](https://www.npmjs.com/package/nobugdb-orm) against Docker [`aram4774/nobugdb`](https://hub.docker.com/r/aram4774/nobugdb).
+Express + TypeScript app and live integration suite for [`nobugdb-orm`](https://www.npmjs.com/package/nobugdb-orm) (`^0.1.3`) against Docker [`aram4774/nobugdb`](https://hub.docker.com/r/aram4774/nobugdb).
 
 ## Prerequisites
 
@@ -9,9 +9,9 @@ Express + TypeScript app and live integration suite for [`nobugdb-orm`](https://
 
 > On Apple Silicon the image runs via `platform: linux/amd64` (emulation).
 
-> Migrations use `npm run migrate` (bootstraps `orm_migrations`, then `Migrator.up`). Stock `nobugdb-orm migration:up` can fail on a fresh DB in `0.1.x` when the history table is missing — see `BUGS.md`.
+> `npm run migrate` / app bootstrap still ensure `orm_migrations` exists, then call `Migrator.up`. If schema exists but history rows were lost after a DB restart (`BUG-MIG-TX-DURABILITY`), `runMigrations` re-syncs pending history ids when `up` hits already-exists.
 
-> App CRUD uses `QueryBuilder.toSql()` + raw `QUERY` (not Repository). Repository / `executeCommand` INSERT PREPARE fails on the published image — see `BUGS.md`.
+> Prefer pinning a Docker Hub digest for release gates; compose currently tracks `aram4774/nobugdb:latest`.
 
 ## Setup
 
@@ -41,10 +41,19 @@ API listens on `http://127.0.0.1:3000`.
 | `GET` | `/users/:id` | Get by id |
 | `PATCH` | `/users/:id` | Update `{ email?, name? }` |
 | `DELETE` | `/users/:id` | Delete |
+| `GET` | `/users/:id/posts` | List posts for user |
+| `POST` | `/users/:id/posts` | Create post for user `{ title }` |
+| `GET` | `/posts` | List posts |
+| `POST` | `/posts` | Create post `{ title, authorId }` |
+| `GET` | `/posts/:id` | Get post by id |
+| `PATCH` | `/posts/:id` | Update `{ title }` |
+| `DELETE` | `/posts/:id` | Delete post |
+| `POST` | `/tx/create-user-with-post` | Atomic user+post commit `{ email, name, title }` |
+| `POST` | `/tx/fail-midway` | Insert user then fail; expects rollback `{ email, name }` |
 
 ## Full integration suite
 
-One command starts Docker, waits for the DB, runs vitest suites A–I (connection, types, QueryBuilder, Repository probes, transactions, relations, migrations, constraints, HTTP), then writes reports:
+One command starts Docker, waits for the DB, runs vitest suites A–N (connection, types, QueryBuilder, Repository probes, transactions, relations, migrations, constraints, HTTP users/posts/E2E, security, perf, persistence), then writes reports:
 
 ```bash
 npm run test:all

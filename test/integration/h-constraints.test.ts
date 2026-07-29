@@ -145,4 +145,67 @@ describe(SUITE, () => {
       },
     );
   });
+
+  it('UNIQUE + UUID PK enforcement', async () => {
+    await must(SUITE, 'unique email and UUID PK', async () => {
+      const { ds: db, table } = await setupUsers();
+      const email = `ascii-${randomUUID().slice(0, 6)}@ex.com`;
+      const id = randomUUID();
+      const first = await db.pool.query(
+        new QueryBuilder(db.pool)
+          .insertInto(table)
+          .values({ id, email, name: 'Plain' })
+          .toSql().sql,
+      );
+      expect(first.success).toBe(true);
+
+      await expect(
+        db.pool.query(
+          new QueryBuilder(db.pool)
+            .insertInto(table)
+            .values({ id: randomUUID(), email, name: 'Dup' })
+            .toSql().sql,
+        ),
+      ).rejects.toThrow();
+
+      await expect(
+        db.pool.query(
+          new QueryBuilder(db.pool)
+            .insertInto(table)
+            .values({
+              id,
+              email: `other-${randomUUID().slice(0, 6)}@ex.com`,
+              name: 'PK',
+            })
+            .toSql().sql,
+        ),
+      ).rejects.toThrow();
+    });
+  });
+
+  it('probe: UNIQUE unicode email', async () => {
+    await probe(
+      {
+        suite: SUITE,
+        name: 'unicode email unique',
+        title: 'Unicode email INSERT rejected by constraints/parser',
+        component: 'db',
+        severity: 'Low',
+        expected: 'Unicode local-part email inserts and UNIQUE enforces',
+        repro: "INSERT email with ユニーク-...@ex.com",
+        bugId: 'BUG-UNICODE-EMAIL',
+      },
+      async () => {
+        const { ds: db, table } = await setupUsers();
+        const email = `ユニーク-${randomUUID().slice(0, 6)}@ex.com`;
+        const insert = await db.pool.query(
+          new QueryBuilder(db.pool)
+            .insertInto(table)
+            .values({ id: randomUUID(), email, name: 'Unicode' })
+            .toSql().sql,
+        );
+        expect(insert.success).toBe(true);
+      },
+    );
+  });
 });

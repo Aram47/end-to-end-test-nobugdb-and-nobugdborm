@@ -199,4 +199,47 @@ export async function down(ctx: MigrationContext): Promise<void> {
       },
     );
   });
+
+  it('status after up reports applied', async () => {
+    await must(SUITE, 'status after up', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nobug-status-'));
+      tempDirs.push(dir);
+      const id = `20260728180000_status_${Date.now()}`;
+      writeTempMigration(dir, id);
+      const history = `orm_status_${Date.now()}`;
+      ds = await createTestDataSource();
+      await ensureMigrationHistory(ds, history);
+      const migrator = new Migrator(ds, {
+        migrationsDir: dir,
+        historyTable: history,
+      });
+      await migrator.up();
+      const status = await migrator.status();
+      expect(status).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id, applied: true }),
+        ]),
+      );
+    });
+  });
+
+  it('double down is safe when nothing left', async () => {
+    await must(SUITE, 'double-down safety', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nobug-ddown-'));
+      tempDirs.push(dir);
+      const id = `20260728181000_ddown_${Date.now()}`;
+      writeTempMigration(dir, id);
+      const history = `orm_ddown_${Date.now()}`;
+      ds = await createTestDataSource();
+      await ensureMigrationHistory(ds, history);
+      const migrator = new Migrator(ds, {
+        migrationsDir: dir,
+        historyTable: history,
+      });
+      await migrator.up();
+      expect(await migrator.down(1)).toEqual([id]);
+      const second = await migrator.down(1);
+      expect(second).toEqual([]);
+    });
+  });
 });

@@ -269,4 +269,56 @@ describe(SUITE, () => {
       expect(MAX_RELATION_DEPTH).toBeGreaterThan(0);
     });
   });
+
+  it('filter join posts by authorId via toSql', async () => {
+    await must(SUITE, 'join posts filter by authorId', async () => {
+      ds = await createTestDataSource();
+      usersTable = uniqueTable('rel_f_users');
+      postsTable = uniqueTable('rel_f_posts');
+      await ds.pool.query(
+        `CREATE TABLE ${usersTable} (id UUID PRIMARY KEY, name STRING)`,
+      );
+      await ds.pool.query(
+        `CREATE TABLE ${postsTable} (id UUID PRIMARY KEY, title STRING, authorId UUID)`,
+      );
+      const a1 = randomUUID();
+      const a2 = randomUUID();
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(usersTable)
+          .values({ id: a1, name: 'A1' })
+          .toSql().sql,
+      );
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(usersTable)
+          .values({ id: a2, name: 'A2' })
+          .toSql().sql,
+      );
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(postsTable)
+          .values({ id: randomUUID(), title: 'P1', authorId: a1 })
+          .toSql().sql,
+      );
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(postsTable)
+          .values({ id: randomUUID(), title: 'P2', authorId: a2 })
+          .toSql().sql,
+      );
+
+      const { sql } = new QueryBuilder(ds.pool)
+        .select(`${postsTable}.title`, `${usersTable}.name`)
+        .from(postsTable)
+        .innerJoin(usersTable, `${usersTable}.id = ${postsTable}.authorId`)
+        .where({ authorId: a1 })
+        .toSql();
+      const result = await ds.pool.query(sql);
+      expect(result.success).toBe(true);
+      expect(result.rows.length).toBe(1);
+      expect(result.rows[0]?.[0]).toBe('P1');
+      expect(result.rows[0]?.[1]).toBe('A1');
+    });
+  });
 });

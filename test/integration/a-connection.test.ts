@@ -145,4 +145,59 @@ describe(SUITE, () => {
       },
     );
   });
+
+  it('reconnects DataSource after destroy', async () => {
+    await must(SUITE, 'reconnect after destroy', async () => {
+      const ds1 = await createTestDataSource();
+      cleanup.push(async () => {
+        if (ds1.isInitialized) await ds1.destroy();
+      });
+      const table = uniqueTable('reconn');
+      await ds1.pool.query(
+        `CREATE TABLE ${table} (id INT PRIMARY KEY, v STRING)`,
+      );
+      await ds1.pool.query(`INSERT INTO ${table} (id, v) VALUES (1, 'a')`);
+      await ds1.destroy();
+      expect(ds1.isInitialized).toBe(false);
+
+      const ds2 = await createTestDataSource();
+      cleanup.push(async () => {
+        await dropTable(ds2, table);
+        if (ds2.isInitialized) await ds2.destroy();
+      });
+      const select = await ds2.pool.query(`SELECT v FROM ${table} WHERE id = 1`);
+      expect(select.success).toBe(true);
+      expect(select.rows[0]?.[0]).toBe('a');
+    });
+  });
+
+  it('connection refused on invalid host', async () => {
+    await must(SUITE, 'invalid host connection', async () => {
+      await expect(
+        Connection.connect({
+          host: '255.255.255.255',
+          port: connectionOptions().port,
+          connectTimeoutMs: 1_500,
+        }),
+      ).rejects.toThrow();
+    });
+  });
+
+  it('Pool drains gracefully on end', async () => {
+    await must(SUITE, 'graceful pool drain', async () => {
+      const pool = await createTestPool(2);
+      const ping = await pool.query(
+        `SELECT id FROM orm_migrations LIMIT 1`,
+      ).catch(async () => {
+        // orm_migrations may not exist in fresh probe; use ephemeral table
+        const t = uniqueTable('drain');
+        await pool.query(`CREATE TABLE ${t} (id INT PRIMARY KEY)`);
+        const r = await pool.query(`SELECT id FROM ${t}`);
+        await pool.query(`DROP TABLE ${t}`);
+        return r;
+      });
+      expect(ping.success).toBe(true);
+      await pool.end();
+    });
+  });
 });

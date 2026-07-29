@@ -47,7 +47,7 @@ function emptyState(): BugCollectorState {
     generatedAt: new Date().toISOString(),
     targets: {
       db: 'aram4774/nobugdb:latest',
-      orm: 'nobugdb-orm@0.1.1',
+      orm: 'nobugdb-orm@0.1.3',
     },
     cases: [],
     bugs: [],

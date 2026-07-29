@@ -1,16 +1,21 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import type { User } from '../entities/user.js';
+import { PostStore } from '../post-store.js';
 import { UserStore } from '../user-store.js';
 
 export const usersRouter = Router();
 
-function store(req: Request): UserStore {
+function userStore(req: Request): UserStore {
   return new UserStore(req.em);
+}
+
+function postStore(req: Request): PostStore {
+  return new PostStore(req.em);
 }
 
 usersRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await store(req).findAll());
+    res.json(await userStore(req).findAll());
   } catch (err) {
     next(err);
   }
@@ -24,16 +29,56 @@ usersRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
       return;
     }
 
-    const user = await store(req).create(email, name);
+    const user = await userStore(req).create(email, name);
     res.status(201).json(user);
   } catch (err) {
     next(err);
   }
 });
 
+usersRouter.get(
+  '/:id/posts',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = await userStore(req).findById(req.params.id);
+      if (!user) {
+        res.status(404).json({ error: 'user not found' });
+        return;
+      }
+      res.json(await postStore(req).findByAuthor(req.params.id));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+usersRouter.post(
+  '/:id/posts',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = await userStore(req).findById(req.params.id);
+      if (!user) {
+        res.status(404).json({ error: 'user not found' });
+        return;
+      }
+
+      const { title } = req.body as { title?: unknown };
+      if (typeof title !== 'string' || !title.trim()) {
+        res.status(400).json({ error: 'title is required non-empty string' });
+        return;
+      }
+
+      const post = await postStore(req).create(title, req.params.id);
+      res.status(201).json(post);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 usersRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const user = await store(req).findById(req.params.id);
+    const user = await userStore(req).findById(req.params.id);
     if (!user) {
       res.status(404).json({ error: 'user not found' });
       return;
@@ -60,7 +105,7 @@ usersRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
       return;
     }
 
-    const updated = await store(req).update(req.params.id, patch);
+    const updated = await userStore(req).update(req.params.id, patch);
     if (!updated) {
       res.status(404).json({ error: 'user not found' });
       return;
@@ -73,7 +118,7 @@ usersRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
 
 usersRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const deleted = await store(req).delete(req.params.id);
+    const deleted = await userStore(req).delete(req.params.id);
     if (!deleted) {
       res.status(404).json({ error: 'user not found' });
       return;

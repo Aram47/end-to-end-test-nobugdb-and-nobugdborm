@@ -219,4 +219,46 @@ describe(SUITE, () => {
       );
     });
   });
+
+  it('malformed JSON returns 400', async () => {
+    await must(SUITE, 'malformed JSON 400', async () => {
+      const res = await fetch(`${baseUrl}/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{bad',
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: string };
+      expect(typeof body.error).toBe('string');
+    });
+  });
+
+  it('PATCH email-only updates email', async () => {
+    await must(SUITE, 'PATCH partial email-only', async () => {
+      const create = await jsonFetch('POST', '/users', {
+        email: `partial-${randomUUID().slice(0, 8)}@ex.com`,
+        name: 'KeepName',
+      });
+      const id = (create.body as { id: string }).id;
+      const nextEmail = `partial-next-${randomUUID().slice(0, 8)}@ex.com`;
+      const patch = await jsonFetch('PATCH', `/users/${id}`, {
+        email: nextEmail,
+      });
+      expect(patch.status).toBe(200);
+      expect(patch.body).toMatchObject({ email: nextEmail, name: 'KeepName' });
+      await jsonFetch('DELETE', `/users/${id}`);
+    });
+  });
+
+  it('oversized JSON body is rejected', async () => {
+    await must(SUITE, 'oversized body smoke', async () => {
+      const huge = 'x'.repeat(1_200_000);
+      const res = await fetch(`${baseUrl}/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'big@ex.com', name: huge }),
+      });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+    });
+  });
 });

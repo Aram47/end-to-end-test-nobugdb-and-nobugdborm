@@ -208,4 +208,52 @@ describe(SUITE, () => {
       },
     );
   });
+
+  it('concurrent two transactions', async () => {
+    await must(SUITE, 'concurrent two-tx updates', async () => {
+      const db = await setup();
+      const id1 = randomUUID();
+      const id2 = randomUUID();
+      await Promise.all([
+        db.pool.transaction(async (conn) => {
+          await conn.query(
+            `INSERT INTO ${table} (id, label) VALUES ('${id1}', 't1')`,
+          );
+        }),
+        db.pool.transaction(async (conn) => {
+          await conn.query(
+            `INSERT INTO ${table} (id, label) VALUES ('${id2}', 't2')`,
+          );
+        }),
+      ]);
+      const all = await db.pool.query(`SELECT id FROM ${table}`);
+      expect(all.rows.length).toBe(2);
+    });
+  });
+
+  it('connection usable after rolled-back throw', async () => {
+    await must(SUITE, 'sticky connection after throw', async () => {
+      const db = await setup();
+      const failId = randomUUID();
+      await expect(
+        db.pool.transaction(async (conn) => {
+          await conn.query(
+            `INSERT INTO ${table} (id, label) VALUES ('${failId}', 'x')`,
+          );
+          throw new Error('rollback-me');
+        }),
+      ).rejects.toThrow('rollback-me');
+
+      const okId = randomUUID();
+      await db.pool.transaction(async (conn) => {
+        await conn.query(
+          `INSERT INTO ${table} (id, label) VALUES ('${okId}', 'ok')`,
+        );
+      });
+      const result = await db.pool.query(
+        `SELECT label FROM ${table} WHERE id = '${okId}'`,
+      );
+      expect(result.rows[0]?.[0]).toBe('ok');
+    });
+  });
 });

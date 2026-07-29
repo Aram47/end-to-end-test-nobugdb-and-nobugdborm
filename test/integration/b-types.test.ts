@@ -174,4 +174,113 @@ describe(SUITE, () => {
       },
     );
   });
+
+  it('round-trips unicode STRING', async () => {
+    await must(SUITE, 'unicode STRING', async () => {
+      ds = await createTestDataSource();
+      table = uniqueTable('str_unicode');
+      await ds.pool.query(
+        `CREATE TABLE ${table} (id UUID PRIMARY KEY, s STRING)`,
+      );
+      const id1 = randomUUID();
+      const unicode = 'Привет 世界';
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(table)
+          .values({ id: id1, s: unicode })
+          .toSql().sql,
+      );
+      const r1 = await ds.pool.query(
+        `SELECT s FROM ${table} WHERE id = '${id1}'`,
+      );
+      expect(r1.rows[0]?.[0]).toBe(unicode);
+    });
+  });
+
+  it('probe: empty STRING round-trip', async () => {
+    await probe(
+      {
+        suite: SUITE,
+        name: 'empty STRING round-trip',
+        title: 'Empty STRING INSERT returns undefined/null wire value',
+        component: 'db',
+        severity: 'Medium',
+        expected: 'Empty string round-trips as ""',
+        repro: "INSERT empty STRING via toSql; SELECT",
+        bugId: 'BUG-EMPTY-STRING',
+      },
+      async () => {
+        ds = await createTestDataSource();
+        table = uniqueTable('str_empty');
+        await ds.pool.query(
+          `CREATE TABLE ${table} (id UUID PRIMARY KEY, s STRING)`,
+        );
+        const id2 = randomUUID();
+        await ds.pool.query(
+          new QueryBuilder(ds.pool)
+            .insertInto(table)
+            .values({ id: id2, s: '' })
+            .toSql().sql,
+        );
+        const r2 = await ds.pool.query(
+          `SELECT s FROM ${table} WHERE id = '${id2}'`,
+        );
+        expect(r2.rows[0]?.[0]).toBe('');
+      },
+    );
+  });
+
+  it('round-trips FLOAT and medium STRING', async () => {
+    await must(SUITE, 'FLOAT and medium STRING', async () => {
+      ds = await createTestDataSource();
+      table = uniqueTable('float_med');
+      await ds.pool.query(
+        `CREATE TABLE ${table} (id UUID PRIMARY KEY, f FLOAT, s STRING)`,
+      );
+      const id = randomUUID();
+      // ORM rejects SQL requests > 4096 bytes — stay under wire limit.
+      const medium = 'L'.repeat(512);
+      await ds.pool.query(
+        new QueryBuilder(ds.pool)
+          .insertInto(table)
+          .values({ id, f: 2.5, s: medium })
+          .toSql().sql,
+      );
+      const result = await ds.pool.query(
+        `SELECT f, s FROM ${table} WHERE id = '${id}'`,
+      );
+      expect(Number(result.rows[0]?.[0])).toBeCloseTo(2.5, 5);
+      expect(result.rows[0]?.[1]).toBe(medium);
+    });
+  });
+
+  it('probe: large STRING near ORM 4096 request limit', async () => {
+    await probe(
+      {
+        suite: SUITE,
+        name: 'large STRING 4KB request',
+        title: 'ORM rejects SQL requests larger than 4096 bytes',
+        component: 'orm',
+        severity: 'Medium',
+        expected: 'Large STRING insert via toSql succeeds or documents limit clearly',
+        repro: "values({ s: 'L'.repeat(4096) }).toSql()",
+        bugId: 'BUG-SQL-SIZE-LIMIT',
+      },
+      async () => {
+        ds = await createTestDataSource();
+        table = uniqueTable('float_large');
+        await ds.pool.query(
+          `CREATE TABLE ${table} (id UUID PRIMARY KEY, s STRING)`,
+        );
+        const id = randomUUID();
+        const large = 'L'.repeat(4096);
+        await ds.pool.query(
+          new QueryBuilder(ds.pool)
+            .insertInto(table)
+            .values({ id, s: large })
+            .toSql().sql,
+        );
+      },
+    );
+  });
 });

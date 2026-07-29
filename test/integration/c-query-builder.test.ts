@@ -226,4 +226,109 @@ describe(SUITE, () => {
       },
     );
   });
+
+  it('WHERE multi-field and ORDER DESC via toSql', async () => {
+    await must(SUITE, 'where multi-field order desc', async () => {
+      const db = await setup();
+      const idA = randomUUID();
+      const idB = randomUUID();
+      await db.pool.query(
+        new QueryBuilder(db.pool)
+          .insertInto(users)
+          .values({ id: idA, email: 'a@ex.com', name: 'Alpha' })
+          .toSql().sql,
+      );
+      await db.pool.query(
+        new QueryBuilder(db.pool)
+          .insertInto(users)
+          .values({ id: idB, email: 'b@ex.com', name: 'Beta' })
+          .toSql().sql,
+      );
+
+      const { sql: multi } = new QueryBuilder(db.pool)
+        .select('name')
+        .from(users)
+        .where({ email: 'a@ex.com', name: 'Alpha' })
+        .toSql();
+      const multiRes = await db.pool.query(multi);
+      expect(multiRes.rows[0]?.[0]).toBe('Alpha');
+
+      const { sql: desc } = new QueryBuilder(db.pool)
+        .select('email')
+        .from(users)
+        .orderBy('email', 'DESC')
+        .toSql();
+      const descRes = await db.pool.query(desc);
+      expect(descRes.rows[0]?.[0]).toBe('b@ex.com');
+    });
+  });
+
+  it('probe: LIMIT 0 returns empty', async () => {
+    await probe(
+      {
+        suite: SUITE,
+        name: 'LIMIT 0 empty result',
+        title: 'LIMIT 0 is ignored or returns all rows',
+        component: 'db',
+        severity: 'Medium',
+        expected: 'LIMIT 0 yields zero rows',
+        repro: 'QueryBuilder.select(...).limit(0).toSql()',
+        bugId: 'BUG-LIMIT-0',
+      },
+      async () => {
+        const db = await setup();
+        const id = randomUUID();
+        await db.pool.query(
+          new QueryBuilder(db.pool)
+            .insertInto(users)
+            .values({ id, email: 'lim0@ex.com', name: 'L0' })
+            .toSql().sql,
+        );
+        const { sql: limit0 } = new QueryBuilder(db.pool)
+          .select('email')
+          .from(users)
+          .limit(0)
+          .toSql();
+        const limRes = await db.pool.query(limit0);
+        expect(limRes.rows.length).toBe(0);
+      },
+    );
+  });
+
+  it('probe: UPDATE/DELETE executeCommand PREPARE', async () => {
+    await probe(
+      {
+        suite: SUITE,
+        name: 'UPDATE DELETE executeCommand prepared',
+        title: 'Docker NoBugDB rejects PREPARE for UPDATE/DELETE',
+        component: 'db',
+        severity: 'High',
+        expected: 'UPDATE/DELETE via executeCommand succeeds',
+        repro: 'QueryBuilder.update(...).executeCommand()',
+        bugId: 'BUG-PREPARE-UPDATE',
+      },
+      async () => {
+        const db = await setup();
+        const id = randomUUID();
+        await db.pool.query(
+          new QueryBuilder(db.pool)
+            .insertInto(users)
+            .values({ id, email: 'upd@ex.com', name: 'Before' })
+            .toSql().sql,
+        );
+        await new QueryBuilder(db.pool)
+          .update(users)
+          .set({ name: 'After' })
+          .where({ id })
+          .executeCommand();
+        const { sql } = new QueryBuilder(db.pool)
+          .select('name')
+          .from(users)
+          .where({ id })
+          .toSql();
+        const result = await db.pool.query(sql);
+        expect(result.rows[0]?.[0]).toBe('After');
+      },
+    );
+  });
 });
